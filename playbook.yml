@@ -857,6 +857,22 @@
             - install_zsh_theme | bool
             - zimfw_stat.stat.exists or not (zimfw_download.skipped | default(false))
 
+        - name: Capture zsh TTY before other startup hooks
+          ansible.builtin.blockinfile:
+            path: "{{ home_dir }}/.zshrc"
+            create: true
+            insertbefore: BOF
+            marker: "# {mark} init zsh tty"
+            block: |
+              if [[ -t 0 && -t 1 ]]; then
+                INIT_ZSH_HAS_TTY=1
+              else
+                INIT_ZSH_HAS_TTY=0
+              fi
+          when:
+            - install_zsh_theme | bool
+            - not install_profiles | bool
+
         - name: Add Zim initialization to zshrc
           ansible.builtin.blockinfile:
             path: "{{ home_dir }}/.zshrc"
@@ -864,7 +880,17 @@
             marker: "# {mark} init zim"
             block: |
               export ZIM_HOME="${ZDOTDIR:-$HOME}/.zim"
-              [ -f "$ZIM_HOME/init.zsh" ] && source "$ZIM_HOME/init.zsh"
+              if [[ ${INIT_ZSH_HAS_TTY:-0} == 1 ]]; then
+                [[ -f "$ZIM_HOME/init.zsh" ]] && source "$ZIM_HOME/init.zsh"
+              else
+                fpath=("$ZIM_HOME/modules/git/functions" "$ZIM_HOME/modules/utility/functions" $fpath)
+                for zim_fn_path in "$ZIM_HOME"/modules/{git,utility}/functions/*(N); do
+                  autoload -Uz "${zim_fn_path:t}"
+                done
+                for zim_module in environment git utility; do
+                  [[ -f "$ZIM_HOME/modules/$zim_module/init.zsh" ]] && source "$ZIM_HOME/modules/$zim_module/init.zsh"
+                done
+              fi
               [ -f "$ZIM_HOME/zimfw.zsh" ] && zimfw() { source "$ZIM_HOME/zimfw.zsh" "$@"; }
           when:
             - install_zsh_theme | bool
@@ -876,7 +902,7 @@
             create: true
             marker: "# {mark} init p10k configure"
             block: |
-              if [ ! -f "$HOME/.p10k.zsh" ] && command -v p10k >/dev/null 2>&1; then
+              if [[ ${INIT_ZSH_HAS_TTY:-0} == 1 ]] && [ ! -f "$HOME/.p10k.zsh" ] && command -v p10k >/dev/null 2>&1; then
                 (sleep 1; p10k configure) &
               fi
           when:
